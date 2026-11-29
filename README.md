@@ -45,4 +45,6 @@ Member application hosting:
 
 在超本云和橙子教育 API 的服务端配置同一份 `APP_CHAOBEN_LOGIN_SECRET`，使用独立的至少 32 字节随机密钥。配置只保存在各自的服务端环境。首次启用时核对 `users.orangeUserId` 稀疏唯一索引和 `orangeloginattempts.expiresAt` TTL 索引已经建立。
 
+超本云 Nginx 反代到 Koa 时需传递 `proxy_set_header X-Forwarded-Proto $scheme;`。Koa 据此识别外部 HTTPS 连接，并为扫码绑定和恢复登录签发带 `Secure` 的 Cookie。
+
 更新超本云网站、橙子教育 API 和桌面客户端后，从橙子侧栏打开超本云。新用户和老用户首次都通过原微信二维码登录，扫码结果与当前橙子账号绑定。原会员、订单及应用权限沿用超本云用户 ID。重开客户端后使用同一个已通过短信验证码认证的橙子账号，可以直接进入已绑定的超本云账号。普通浏览器仍使用微信扫码。部署前可用 `node --test apps/basic-server/tests/orangeLogin.test.cjs` 验证绑定、免扫码重进、凭证重放和账号冲突。

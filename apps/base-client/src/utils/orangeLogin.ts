@@ -1,5 +1,7 @@
 import request, { isAuthErrorMessage } from './request';
 
+export const ORANGE_LOGIN_ERROR_KEY = 'orange-login-error';
+
 type OrangeLoginStatus = 'browser' | 'scan-required' | 'wechat-required' | 'signed-in';
 type OrangeLoginProof = { ticket: string } | { mode: 'wechat' };
 type AuthBridge = {

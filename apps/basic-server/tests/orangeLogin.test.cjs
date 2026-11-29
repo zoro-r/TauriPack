@@ -6,6 +6,8 @@ const { test } = require('node:test');
 const { runInNewContext } = require('node:vm');
 const jwt = require('jsonwebtoken');
 const ts = require('typescript');
+const Koa = require('koa');
+const bodyParser = require('koa-bodyparser');
 
 const origin = 'https://app.chaobenxueyuan.com';
 const secret = 'chaoben-integration-fixture-secret-32';
@@ -121,8 +123,46 @@ function fixture() {
     await controller.exchangeToken(ctx);
     return ctx;
   };
-  return { binding, users, sessions, ticket, open, scan, finish };
+  return { binding, controller, users, sessions, ticket, open, scan, finish };
 }
+
+test('the HTTPS proxy allows the real Koa response to issue binding and restored-session cookies', async t => {
+  const f = fixture();
+  const app = new Koa();
+  app.proxy = true;
+  app.use(bodyParser());
+  app.use(f.controller.openOrangeSession);
+  const server = app.listen(0, '127.0.0.1');
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  if (!server.listening) await new Promise(resolve => server.once('listening', resolve));
+  const url = 'http://127.0.0.1:' + server.address().port;
+  const login = headers => fetch(url, {
+    method: 'POST',
+    headers: { Origin: origin, 'Content-Type': 'application/json', ...headers },
+    body: JSON.stringify({ ticket: f.ticket() })
+  });
+
+  const insecure = await login({});
+  assert.equal((await insecure.json()).code, -1);
+  const forwarded = { 'X-Forwarded-Proto': 'https' };
+  const first = await login(forwarded);
+  assert.equal((await first.json()).data.status, 'scan-required');
+  const binding = first.headers.getSetCookie().find(cookie => cookie.startsWith('__Host-chaoben-orange-link='));
+  const cookieAttributes = cookie => cookie.toLowerCase().split('; ').slice(1);
+  for (const attribute of ['secure', 'httponly', 'samesite=strict', 'path=/']) {
+    assert.ok(cookieAttributes(binding).includes(attribute), attribute);
+  }
+
+  f.users[0].orangeUserId = firstOrange;
+  const reopened = await login(forwarded);
+  assert.equal((await reopened.json()).data.status, 'signed-in');
+  for (const name of ['accessToken', 'refreshToken']) {
+    const cookie = reopened.headers.getSetCookie().find(value => value.startsWith(name + '='));
+    for (const attribute of ['secure', 'httponly', 'samesite=none']) {
+      assert.ok(cookieAttributes(cookie).includes(attribute), attribute);
+    }
+  }
+});
 
 test('first launch requires a scan in the same binding attempt; a new launch signs in to the original account', async () => {
   const f = fixture();

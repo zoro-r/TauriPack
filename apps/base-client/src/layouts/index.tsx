@@ -3,7 +3,7 @@ import { Avatar, Button, Dropdown, Form, Input, MenuProps, Modal, Select, Space,
 import type { ColumnsType } from 'antd/es/table';
 import { Outlet, history, useLocation } from '@umijs/max';
 import request from '../utils/request';
-import { completeWechatLogin, getWechatLoginQr, hasOrangeLoginBridge, openOrangeLogin } from '../utils/orangeLogin';
+import { completeWechatLogin, getWechatLoginQr, hasOrangeLoginBridge, openOrangeLogin, ORANGE_LOGIN_ERROR_KEY } from '../utils/orangeLogin';
 import { serialColumn } from '../utils/tableColumns';
 import {
   clearAuthStorage,
@@ -390,7 +390,10 @@ const RootLayout: React.FC = () => {
       setLoginStatusText(bind ? '请使用微信扫码绑定' : '请使用微信扫码登录');
       setLoginModalOpen(true);
     } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : '登录失败，请重试');
+      message.error({
+        key: ORANGE_LOGIN_ERROR_KEY,
+        content: error instanceof Error ? error.message : '登录失败，请重试'
+      });
     } finally {
       setLoginLoading(false);
     }

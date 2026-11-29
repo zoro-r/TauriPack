@@ -27,7 +27,7 @@ import {
 import dayjs, { type Dayjs } from 'dayjs';
 import type { UploadFile } from 'antd/es/upload/interface';
 import request from '../utils/request';
-import { completeWechatLogin, getWechatLoginQr, openOrangeLogin } from '../utils/orangeLogin';
+import { completeWechatLogin, getWechatLoginQr, openOrangeLogin, ORANGE_LOGIN_ERROR_KEY } from '../utils/orangeLogin';
 import {
   catalogAccountKindLabelOf,
   clearAuthStorage,
@@ -822,7 +822,10 @@ const HomePage: React.FC = () => {
     }).catch(error => {
       if (!active) return;
       resetUser();
-      messageApi.error(error instanceof Error ? error.message : '橙子登录失败，请重试');
+      message.error({
+        key: ORANGE_LOGIN_ERROR_KEY,
+        content: error instanceof Error ? error.message : '橙子登录失败，请重试'
+      });
     });
     fetchMemberPlans().catch(() => undefined);
     initialLogin.then(
@@ -910,7 +913,10 @@ const HomePage: React.FC = () => {
       }
       await showLoginQr(status === 'scan-required');
     } catch (error) {
-      messageApi.error(error instanceof Error ? error.message : '登录失败，请重试');
+      message.error({
+        key: ORANGE_LOGIN_ERROR_KEY,
+        content: error instanceof Error ? error.message : '登录失败，请重试'
+      });
     } finally {
       setLoginLoading(false);
     }
