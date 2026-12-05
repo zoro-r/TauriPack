@@ -5,11 +5,14 @@ import https from 'https';
 import mongoose from 'mongoose';
 import type { IncomingHttpHeaders } from 'http';
 import type { ServerResponse } from 'http';
+import type { Readable } from 'node:stream';
 import type { UserDocument } from '@/models/User';
 import BillingTransactionModel from '@/models/BillingTransaction';
 import NewApiAccountModel from '@/models/NewApiAccount';
 import NewApiRechargeModel from '@/models/NewApiRecharge';
 import { rememberDocumentApiKey } from '@/services/documentService';
+import { addNewApiModelAliases, getNewApiModelAliases, resolveNewApiModel } from '@/services/newApiModelAliases';
+import { withNewApiMultipartAliases } from '@/services/newApiMultipart';
 
 interface NewApiConfig {
   baseUrl: string;
@@ -876,7 +879,17 @@ export const listNewApiModels = async (userId: string): Promise<string[]> => {
   const response = await requestNewApiInUserContext<any>(userId, remoteUser.id, { method: 'GET', path: '/api/user/models' });
   const payload = assertNewApiSuccess<any>(response, '获取可用模型失败');
   const items = Array.isArray(payload) ? payload : Array.isArray(payload?.data) ? payload.data : [];
-  return items.map((item: any) => typeof item === 'string' ? item : String(item?.id || item?.model || '')).filter(Boolean);
+  const models: string[] = items.map((item: any) => typeof item === 'string' ? item : String(item?.id || item?.model || '')).filter(Boolean);
+  return addNewApiModelAliases(models, await getNewApiModelAliases(), (model) => model, (_, alias) => alias);
+};
+
+export const listNewApiEnabledModels = async (): Promise<string[]> => {
+  const response = await requestNewApiAsAdmin<unknown>({ method: 'GET', path: '/api/channel/models_enabled' });
+  const payload = assertNewApiSuccess<unknown>(response, '获取上游启用模型失败');
+  if (!Array.isArray(payload) || payload.some((entry) => typeof entry !== 'string' || !entry)) {
+    throw new Error('上游启用模型列表格式无效');
+  }
+  return [...new Set<string>(payload)].sort();
 };
 
 export const creditNewApiRecharge = async (input: {
@@ -1057,6 +1070,9 @@ export const createNewApiKey = async (
   const unlimitedQuota = input.unlimitedQuota !== false;
   const expiresInSeconds = Number(input.expiresInSeconds || 0);
   const remainQuota = Math.floor(Number(input.remainQuota || 0));
+  const aliases = await getNewApiModelAliases();
+  const modelLimits = String(input.modelLimits || '').trim().split(',')
+    .map((model) => aliases.get(model.trim()) ?? model).join(',');
   if (!unlimitedQuota && (!Number.isFinite(remainQuota) || remainQuota <= 0)) {
     throw new Error('请填写大于 0 的密钥额度');
   }
@@ -1069,7 +1085,7 @@ export const createNewApiKey = async (
       remain_quota: unlimitedQuota ? 0 : remainQuota,
       unlimited_quota: unlimitedQuota,
       model_limits_enabled: input.modelLimitsEnabled === true,
-      model_limits: String(input.modelLimits || '').trim(),
+      model_limits: modelLimits,
       allow_ips: String(input.allowIps || '').trim(),
       group,
       cross_group_retry: input.crossGroupRetry === true
@@ -1170,7 +1186,7 @@ export const relayNewApiChatCompletion = async (input: NewApiChatCompletionInput
     method: 'POST',
     path: '/v1/chat/completions',
     bearerToken: token,
-    body: input.body
+    body: resolveNewApiModel(input.body, await getNewApiModelAliases())
   });
   if (response.statusCode >= 400) {
     throw new Error(extractErrorMessage(response.data, '模型请求失败'));
@@ -1178,23 +1194,50 @@ export const relayNewApiChatCompletion = async (input: NewApiChatCompletionInput
   return response.data;
 };
 
-export const proxyNewApiOpenAiRequest = async (input: {
+interface NewApiOpenAiProxyInput {
   method: 'GET' | 'POST';
   path: string;
   authorization: string;
   body?: unknown;
-  rawBody?: NodeJS.ReadableStream;
+  rawBody?: Readable;
   contentType?: string;
   contentLength?: string;
-}, output: ServerResponse) => {
+}
+
+export const proxyNewApiOpenAiRequest = async (input: NewApiOpenAiProxyInput, output: ServerResponse) => {
   const token = String(input.authorization || '').replace(/^Bearer\s+/i, '').trim();
   if (!token) {
     throw new Error('Authorization Bearer API Key 不可为空');
   }
-  const config = getConfig();
-  const url = new URL(input.path, `${config.baseUrl}/`);
-  const bodyText = input.rawBody || input.body === undefined ? '' : JSON.stringify(input.body);
+  const aliases = await getNewApiModelAliases();
+  const url = new URL(input.path, `${getConfig().baseUrl}/`);
+  const { rawBody, contentType } = input;
+  if (aliases.size && input.path === '/v1/images/edits' && rawBody && contentType && /^multipart\/form-data\b/i.test(contentType)) {
+    await withNewApiMultipartAliases(rawBody, contentType, aliases, (multipart) =>
+      forwardNewApiOpenAiRequest({ ...input, ...multipart }, output, url, token, aliases)
+    );
+    return;
+  }
+  await forwardNewApiOpenAiRequest(input, output, url, token, aliases);
+};
+
+const forwardNewApiOpenAiRequest = async (
+  input: NewApiOpenAiProxyInput,
+  output: ServerResponse,
+  url: URL,
+  token: string,
+  aliases: ReadonlyMap<string, string>
+) => {
+  const bodyText = input.rawBody || input.body === undefined ? '' : JSON.stringify(resolveNewApiModel(input.body, aliases));
   await new Promise<void>((resolve, reject) => {
+    const onError = (error: Error) => {
+      if (output.headersSent || output.destroyed) {
+        output.destroy();
+        resolve();
+      } else {
+        reject(error);
+      }
+    };
     const requestOptions = {
       method: input.method,
       headers: {
@@ -1208,24 +1251,58 @@ export const proxyNewApiOpenAiRequest = async (input: {
         Authorization: `Bearer ${token}`
       }
     };
-    const proxyRequest = url.protocol === 'https:'
-      ? https.request(url, requestOptions as any, (response) => {
-          output.writeHead(response.statusCode || 502, response.headers);
-          response.pipe(output);
-          response.on('end', resolve);
-        })
-      : http.request(url, requestOptions, (response) => {
-          output.writeHead(response.statusCode || 502, response.headers);
-          response.pipe(output);
-          response.on('end', resolve);
+    const handleResponse = async (response: http.IncomingMessage) => {
+      const status = response.statusCode || 502;
+      if (input.path === '/v1/models' && aliases.size && status === 200 &&
+          response.headers['content-type']?.includes('application/json') && !response.headers['content-encoding']) {
+        const chunks: Uint8Array[] = [];
+        for await (const chunk of response) chunks.push(chunk);
+        const bytes = Buffer.concat(chunks);
+        const expanded = expandOpenAiModelList(bytes, aliases);
+        if (expanded) {
+          const headers: http.OutgoingHttpHeaders = { ...response.headers, 'content-length': Buffer.byteLength(expanded) };
+          delete headers['transfer-encoding'];
+          delete headers.etag;
+          delete headers['content-md5'];
+          output.writeHead(status, headers);
+          output.end(expanded);
+        } else {
+          output.writeHead(status, response.headers);
+          output.end(bytes);
+        }
+        resolve();
+        return;
+      }
+      output.writeHead(status, response.headers);
+      response.pipe(output);
+      response.on('end', resolve);
+      response.on('error', onError);
+    };
+    const onResponse = (response: http.IncomingMessage) => handleResponse(response).catch(onError);
+    const proxyRequest = url.protocol === 'https:' ? https.request(url, requestOptions, onResponse) : http.request(url, requestOptions, onResponse);
+    proxyRequest.on('error', onError);
+    output.once('close', () => {
+      if (!output.writableFinished) proxyRequest.destroy();
+      resolve();
     });
-    proxyRequest.on('error', reject);
     if (input.rawBody) {
-      input.rawBody.on('error', reject);
+      input.rawBody.on('error', (error) => proxyRequest.destroy(error));
       input.rawBody.pipe(proxyRequest);
     } else {
       if (bodyText) proxyRequest.write(bodyText);
       proxyRequest.end();
     }
   });
+};
+
+const expandOpenAiModelList = (bytes: Buffer, aliases: ReadonlyMap<string, string>): string | undefined => {
+  let list: { data?: Array<{ id?: string }> } | null;
+  try {
+    list = JSON.parse(bytes.toString('utf8'));
+  } catch {
+    return undefined;
+  }
+  if (!Array.isArray(list?.data)) return undefined;
+  const data = addNewApiModelAliases(list.data, aliases, (entry) => entry?.id, (entry, id) => ({ ...entry, id }));
+  if (data !== list.data) return JSON.stringify({ ...list, data });
 };

@@ -41,6 +41,20 @@ Member application hosting:
 - Existing packages without account metadata are intentionally not migrated, listed, counted, or deleted. Existing preview links keep their original expiry. The frontend must treat a successful empty server list as authoritative, rather than restoring stale browser-local records.
 - `entryUrl` and `packageUrl` remain relative protected `/static/apps/...` paths for catalog use. Independent cloud packages have no catalog record, so those paths may return 404; use `previewUrl`. Relative web assets are supported. Uploading a cloud package does not publish a catalog app or make protected static paths public.
 
+## API 模型别名
+
+管理员在「API 调用 → 模型别名配置」选择上游模型并填写调用别名。保存后立即生效，配置存入 MongoDB。已经打开配置的管理员如果遇到他人先保存，需要重新加载后再提交。
+
+首次保存页面配置前，服务可从 `apps/basic-server/.env` 的 `NEW_API_MODEL_ALIASES` 读取初始映射。JSON 键为别名，值为上游模型 ID。
+
+```dotenv
+NEW_API_MODEL_ALIASES='{"fast-chat":"deepseek-v4-flash"}'
+```
+
+- 聊天、生图和改图接口均允许在 `model` 字段填写别名，原模型 ID 也可继续使用。改图支持 JSON 和 `multipart/form-data`。
+- API 调用页的可用模型和 `GET /api/newapi/v1/models` 会为当前账号或密钥有权使用的模型列出别名。密钥鉴权、模型权限、消费记录和计费沿用 New API 的真实模型。
+- 别名区分大小写，不能重复或占用已启用的上游模型 ID。保存空列表可清空全部别名，并覆盖环境变量提供的初始映射。
+
 ### 橙子客户端账号绑定
 
 在超本云和橙子教育 API 的服务端配置同一份 `APP_CHAOBEN_LOGIN_SECRET`，使用独立的至少 32 字节随机密钥。配置只保存在各自的服务端环境。首次启用时核对 `users.orangeUserId` 稀疏唯一索引和 `orangeloginattempts.expiresAt` TTL 索引已经建立。

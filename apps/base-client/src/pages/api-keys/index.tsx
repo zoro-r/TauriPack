@@ -1,13 +1,16 @@
 import React, { useEffect, useState } from 'react';
+import { useOutletContext } from '@umijs/max';
 import { CopyOutlined } from '@ant-design/icons';
 import { Alert, Button, Card, Col, Empty, Form, Input, InputNumber, Modal, Popconfirm, Row, Select, Space, Spin, Switch, Table, Tabs, Tag, Tooltip, Typography, message } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import request, { apiBase } from '../../utils/request';
-import { formatDateTime, getCurrentUserFromStorage } from '../../utils/auth';
+import { formatDateTime, type CurrentUser } from '../../utils/auth';
+import ModelAliasSettings from '../../components/ModelAliasSettings';
 import './index.less';
 
 interface NewApiAccountOverview {
   provisioned: boolean;
+  canManageModelAliases?: boolean;
   suggestedUsername: string;
   consoleUrl: string;
   account?: {
@@ -119,7 +122,7 @@ const ApiKeysPage: React.FC = () => {
   const [keyUsageOpen, setKeyUsageOpen] = useState(false);
   const [selectedKey, setSelectedKey] = useState<NewApiTokenItem | null>(null);
   const [customAmount, setCustomAmount] = useState<number | null>(null);
-  const currentUser = getCurrentUserFromStorage();
+  const currentUser = useOutletContext<CurrentUser | null>();
   const [form] = Form.useForm<{ name: string; expiresInSeconds: number; unlimitedQuota: boolean; remainQuota?: number; allowIps?: string; modelLimitsEnabled: boolean; modelLimits?: string; crossGroupRetry: boolean }>();
   const keyLimitReached = keys.length >= 5;
 
@@ -380,13 +383,10 @@ const ApiKeysPage: React.FC = () => {
           <Space direction="vertical" size={16} style={{ width: '100%' }}>
             <Card
               title="钱包"
-              extra={
-                overview?.provisioned ? (
-                  <Space>
-                    <Button onClick={() => loadOverview().catch(() => undefined)}>同步</Button>
-                  </Space>
-                ) : null
-              }
+              extra={<Space wrap>
+                {currentUser.role === 'admin' && overview?.canManageModelAliases && <ModelAliasSettings />}
+                {overview?.provisioned && <Button onClick={() => loadOverview().catch(() => undefined)}>同步</Button>}
+              </Space>}
             >
               {!overview?.provisioned ? (
                 <Space direction="vertical" size={12}>

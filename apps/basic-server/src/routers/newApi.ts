@@ -5,6 +5,7 @@ import {
   getNewApiWallet,
   getNewApiUsage,
   getNewApiModels,
+  getAdminNewApiModelAliases,
   getNewApiKeys,
   postNewApiAccountProvision,
   postNewApiRechargeOrder,
@@ -13,7 +14,8 @@ import {
   postNewApiChatCompletion,
   postNewApiImageGeneration,
   postNewApiImageEdit,
-  getNewApiOpenAiModels
+  getNewApiOpenAiModels,
+  putAdminNewApiModelAliases
 } from '@/controllers/newApiController';
 
 export default function newApiRouter(router: Router) {
@@ -23,6 +25,8 @@ export default function newApiRouter(router: Router) {
   router.get('/api/newapi/wallet', getNewApiWallet);
   router.get('/api/newapi/usage', getNewApiUsage);
   router.get('/api/newapi/models', getNewApiModels);
+  router.get('/api/admin/newapi/model-aliases', getAdminNewApiModelAliases);
+  router.put('/api/admin/newapi/model-aliases', putAdminNewApiModelAliases);
   router.post('/api/newapi/recharge-orders', postNewApiRechargeOrder);
   router.post('/api/newapi/keys', postNewApiKey);
   router.post('/api/newapi/keys/:id/secret', postNewApiKeySecret);

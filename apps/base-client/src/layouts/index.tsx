@@ -634,7 +634,7 @@ const RootLayout: React.FC = () => {
               </div>
             </div>
           </div>
-          <Outlet />
+          <Outlet context={currentUser} />
         </div>
       </div>
 

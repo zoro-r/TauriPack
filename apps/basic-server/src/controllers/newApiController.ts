@@ -1,10 +1,11 @@
 import type Router from '@koa/router';
-import { requireUser } from '@/middleware/auth';
+import { requireAdmin, requireUser } from '@/middleware/auth';
 import {
   createNewApiKey,
   getNewApiKeySecret,
   listNewApiUsage,
   listNewApiModels,
+  listNewApiEnabledModels,
   proxyNewApiOpenAiRequest,
   getNewApiWallet as getNewApiWalletOverview,
   deleteNewApiKey,
@@ -12,13 +13,15 @@ import {
   listNewApiKeys,
   provisionNewApiAccount
 } from '@/services/newApiService';
+import { readNewApiModelAliasConfig, saveNewApiModelAliasConfig } from '@/services/newApiModelAliases';
 import { createApiRechargeOrder } from '@/services/memberService';
 import { error as errorResponse, success } from '@/utils/tool';
 
 export const getNewApiAccount = async (ctx: Router.RouterContext) => {
   try {
     const user = await requireUser(ctx);
-    ctx.body = success(await getNewApiAccountOverview(user._id.toString()));
+    const overview = await getNewApiAccountOverview(user._id.toString());
+    ctx.body = success({ ...overview, canManageModelAliases: user.role === 'admin' });
   } catch (err) {
     ctx.body = errorResponse('get new-api account failed', err);
   }
@@ -80,6 +83,26 @@ export const getNewApiUsage = async (ctx: Router.RouterContext) => {
 export const getNewApiModels = async (ctx: Router.RouterContext) => {
   try { const user = await requireUser(ctx); ctx.body = success(await listNewApiModels(user._id.toString())); }
   catch (err) { ctx.body = errorResponse('get API models failed', err); }
+};
+
+export const getAdminNewApiModelAliases = async (ctx: Router.RouterContext) => {
+  try {
+    await requireAdmin(ctx);
+    const [config, availableModels] = await Promise.all([readNewApiModelAliasConfig(), listNewApiEnabledModels()]);
+    ctx.body = success({ ...config, availableModels });
+  } catch (err) {
+    ctx.body = errorResponse('读取模型别名配置失败', err);
+  }
+};
+
+export const putAdminNewApiModelAliases = async (ctx: Router.RouterContext) => {
+  try {
+    const admin = await requireAdmin(ctx);
+    const body = (ctx.request.body || {}) as { revision?: unknown; aliases?: unknown };
+    ctx.body = success(await saveNewApiModelAliasConfig(body, admin._id.toString(), listNewApiEnabledModels));
+  } catch (err) {
+    ctx.body = errorResponse('保存模型别名配置失败', err);
+  }
 };
 
 export const postNewApiKey = async (ctx: Router.RouterContext) => {

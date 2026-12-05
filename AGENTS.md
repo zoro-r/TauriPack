@@ -36,6 +36,7 @@
 - WeChat callback/recovery regression tests: `cd apps/basic-server && node --test tests/wechatPaymentConcurrency.test.cjs tests/wechatNotifyTransport.test.cjs` (mocked database/WeChat plus local HTTP requests; covers duplicate callbacks, payment/close races, lost notifications and retry responses).
 
 - New-API managed-session tests: `cd apps/basic-server && node --test tests/newApiSession.test.cjs tests/newApiSessionStore.test.cjs` (mocked upstream/MongoDB; covers Bearer authentication, refresh rotation, restart reuse, encryption, process leases, concurrent 401 recovery, user/server isolation, legacy cookies and rate limits; no live account writes).
+- New-API model alias regression tests: `cd apps/basic-server && node --test tests/newApiModelAliases.test.cjs` (local HTTP upstream and mocked database; covers administrator permissions, validation, concurrent saves, live configuration, key permissions, JSON and multipart requests, and streaming responses).
 
 ## API Response Rules (basic-server)
 - All controller responses must be returned via `apps/basic-server/src/utils/tool.ts` helpers (`success`, `fail`, `error`, `wechatSuccess`, `wechatFail`).
